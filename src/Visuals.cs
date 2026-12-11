@@ -302,6 +302,91 @@ namespace ApexMouseMapper
         }
     }
 
+    // The "A" of APEX drawn as a mouse: the rounded front is the top of the A, the button
+    // seam is its crossbar, with the scroll wheel inside and the cable curling off the top.
+    static class MouseLetter
+    {
+        public static void Draw(Graphics g, RectangleF box, Brush fill)
+        {
+            float stroke = box.Height * 0.15f;   // about the stem weight of the title font
+            float half = stroke / 2;
+            float left = box.X + half, right = box.Right - half, top = box.Y + half, bottom = box.Bottom;
+            float cx = (left + right) / 2, w = right - left, h = bottom - top;
+
+            // Legs run a little past the baseline and are clipped there, so their ends sit flat like the font's.
+            float run = stroke * 0.7f, slope = (w * 0.12f) / (h * 0.55f);
+            PointF[] leftSide = {
+                new PointF(left - run * slope, bottom + run), new PointF(left + w * 0.12f, bottom - h * 0.55f),
+                new PointF(cx - w * 0.36f, top), new PointF(cx, top) };
+            PointF[] rightSide = {
+                new PointF(cx, top), new PointF(cx + w * 0.36f, top),
+                new PointF(right - w * 0.12f, bottom - h * 0.55f), new PointF(right + run * slope, bottom + run) };
+
+            float barY = top + h * 0.58f, sag = h * 0.09f;
+            PointF barLeft = AtHeight(leftSide, barY);
+            PointF barRight = new PointF(2 * cx - barLeft.X, barY);
+            float wheelTop = top + half + h * 0.06f;
+            RectangleF wheel = new RectangleF(cx - stroke * 0.5f, wheelTop, stroke, barY - wheelTop - h * 0.1f);
+
+            using (GraphicsPath body = new GraphicsPath())
+            using (GraphicsPath bar = new GraphicsPath())
+            using (GraphicsPath cable = new GraphicsPath())
+            using (GraphicsPath wheelPath = Theme.Round(wheel, wheel.Width / 2))
+            {
+                body.AddBezier(leftSide[0], leftSide[1], leftSide[2], leftSide[3]);
+                body.AddBezier(rightSide[0], rightSide[1], rightSide[2], rightSide[3]);
+                bar.AddBezier(barLeft, new PointF(cx - w * 0.2f, barY + sag), new PointF(cx + w * 0.2f, barY + sag), barRight);
+                cable.AddBezier(new PointF(cx, top - half), new PointF(cx, top - h * 0.24f),
+                    new PointF(cx + w * 0.22f, top - h * 0.34f), new PointF(cx + w * 0.5f, top - h * 0.22f));
+
+                GraphicsState state = g.Save();
+                g.SetClip(new RectangleF(box.X - 40, box.Y - 60, box.Width + 80, box.Height + 60), CombineMode.Intersect);
+
+                // neon halo
+                float[] glowWidths = { stroke + 10, stroke + 5 };
+                int[] glowAlphas = { 16, 38 };
+                for (int i = 0; i < glowWidths.Length; i++)
+                    using (Pen glow = new Pen(Theme.A(Theme.Cyan, glowAlphas[i]), glowWidths[i]) { LineJoin = LineJoin.Round })
+                    {
+                        g.DrawPath(glow, body);
+                        g.DrawPath(glow, bar);
+                    }
+
+                using (Pen pen = new Pen(fill, stroke) { LineJoin = LineJoin.Round })
+                    g.DrawPath(pen, body);
+                using (Pen pen = new Pen(fill, stroke * 0.8f))
+                    g.DrawPath(pen, bar);
+                using (Pen seam = new Pen(fill, stroke * 0.3f))
+                    g.DrawLine(seam, cx, wheel.Bottom, cx, barY + sag * 0.75f);
+                using (Pen gap = new Pen(Theme.Bg0, stroke * 0.45f))   // dark ring so the wheel stands apart
+                    g.DrawPath(gap, wheelPath);
+                g.FillPath(fill, wheelPath);
+                using (Pen cord = new Pen(fill, stroke * 0.38f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawPath(cord, cable);
+                g.Restore(state);
+            }
+        }
+
+        // Point on a cubic Bezier that runs bottom-to-top, at the given height.
+        static PointF AtHeight(PointF[] p, float y)
+        {
+            float lo = 0, hi = 1;
+            for (int i = 0; i < 24; i++)
+            {
+                float mid = (lo + hi) / 2;
+                if (At(p, mid).Y > y) lo = mid; else hi = mid;
+            }
+            return At(p, (lo + hi) / 2);
+        }
+
+        static PointF At(PointF[] p, float t)
+        {
+            float u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+            return new PointF(a * p[0].X + b * p[1].X + c * p[2].X + d * p[3].X,
+                              a * p[0].Y + b * p[1].Y + c * p[2].Y + d * p[3].Y);
+        }
+    }
+
     class DarkColors : ProfessionalColorTable
     {
         public override Color ToolStripDropDownBackground { get { return Theme.Panel; } }

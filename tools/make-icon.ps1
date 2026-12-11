@@ -28,36 +28,80 @@ function New-IconBitmap([int]$n) {
     $g.FillPath($tileBrush, $tile)
     $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(120, 0, 229, 255)), 6), $tile)
 
-    # mouse body
-    $body = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $body.AddBezier(128, 44, 168, 44, 190, 70, 190, 110)
-    $body.AddBezier(190, 110, 190, 160, 192, 196, 176, 214)
-    $body.AddBezier(176, 214, 164, 228, 146, 232, 128, 232)
-    $body.AddBezier(128, 232, 110, 232, 92, 228, 80, 214)
-    $body.AddBezier(80, 214, 64, 196, 66, 160, 66, 110)
-    $body.AddBezier(66, 110, 66, 70, 88, 44, 128, 44)
-    $body.CloseFigure()
-
-    $stroke = [Math]::Max(10, 1.5 * 256 / $n)
-    if ($n -ge 32) {
-        foreach ($glow in @(@(34, 30), @(22, 60))) {
-            $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb($glow[1], 0, 229, 255)), ($stroke + $glow[0])
-            $g.DrawPath($pen, $body)
-        }
-    }
-    $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 16, 26, 44))), $body)
-    $pen = New-Object System.Drawing.Pen $cyan, $stroke
-    $g.DrawPath($pen, $body)
-
-    # button split, divider and wheel
-    $thin = New-Object System.Drawing.Pen $cyan, ([Math]::Max(6, 1.1 * 256 / $n))
-    $g.DrawLine($thin, 128, 50, 128, 132)
-    if ($n -ge 24) { $g.DrawBezier($thin, 68, 128, 90, 140, 166, 140, 188, 128) }
-    $wheel = New-RoundRect 114 72 28 50 14
-    $g.FillPath((New-Object System.Drawing.SolidBrush $cyan), $wheel)
+    # the mouse-shaped "A" from the app's title (same geometry as MouseLetter in src\Visuals.cs)
+    $h = 150; $w = $h * 0.9
+    $stroke = [Math]::Max($h * 0.15, 1.8 * 256 / $n)   # thicker at small sizes so it stays readable
+    $fill = New-Object System.Drawing.Drawing2D.LinearGradientBrush ([System.Drawing.PointF]::new(0, 70)), ([System.Drawing.PointF]::new(0, 230)), $cyan, ([System.Drawing.Color]::FromArgb(255, 120, 200, 255))
+    Draw-MouseA $g ((256 - $w) / 2) 66 $w $h $stroke $fill ($n -ge 24) ($n -ge 32)
 
     $g.Dispose()
     return $bmp
+}
+
+function P([float]$x, [float]$y) { [System.Drawing.PointF]::new($x, $y) }
+
+function Get-BezierPoint($p, [float]$t) {
+    $u = 1 - $t
+    $a = $u * $u * $u; $b = 3 * $u * $u * $t; $c = 3 * $u * $t * $t; $d = $t * $t * $t
+    P ($a * $p[0].X + $b * $p[1].X + $c * $p[2].X + $d * $p[3].X) ($a * $p[0].Y + $b * $p[1].Y + $c * $p[2].Y + $d * $p[3].Y)
+}
+
+function Get-PointAtHeight($p, [float]$y) {
+    $lo = 0.0; $hi = 1.0
+    for ($i = 0; $i -lt 24; $i++) {
+        $mid = ($lo + $hi) / 2
+        if ((Get-BezierPoint $p $mid).Y -gt $y) { $lo = $mid } else { $hi = $mid }
+    }
+    Get-BezierPoint $p (($lo + $hi) / 2)
+}
+
+function Draw-MouseA($g, [float]$bx, [float]$by, [float]$bw, [float]$bh, [float]$stroke, $fill, [bool]$detail, [bool]$glow) {
+    $half = $stroke / 2
+    $left = $bx + $half; $right = $bx + $bw - $half; $top = $by + $half; $bottom = $by + $bh
+    $cx = ($left + $right) / 2; $w = $right - $left; $h = $bottom - $top
+    $run = $stroke * 0.7; $slope = ($w * 0.12) / ($h * 0.55)
+    $ls = @((P ($left - $run * $slope) ($bottom + $run)), (P ($left + $w * 0.12) ($bottom - $h * 0.55)), (P ($cx - $w * 0.36) $top), (P $cx $top))
+    $rs = @((P $cx $top), (P ($cx + $w * 0.36) $top), (P ($right - $w * 0.12) ($bottom - $h * 0.55)), (P ($right + $run * $slope) ($bottom + $run)))
+    $barY = $top + $h * 0.58; $sag = $h * 0.09
+    $bl = Get-PointAtHeight $ls $barY
+    $br = P (2 * $cx - $bl.X) $barY
+
+    $body = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $body.AddBezier($ls[0], $ls[1], $ls[2], $ls[3])
+    $body.AddBezier($rs[0], $rs[1], $rs[2], $rs[3])
+    $bar = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $bar.AddBezier($bl, (P ($cx - $w * 0.2) ($barY + $sag)), (P ($cx + $w * 0.2) ($barY + $sag)), $br)
+    $cable = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $cable.AddBezier((P $cx ($top - $half)), (P $cx ($top - $h * 0.24)), (P ($cx + $w * 0.22) ($top - $h * 0.34)), (P ($cx + $w * 0.5) ($top - $h * 0.22)))
+
+    if ($glow) {
+        # halo follows legs that stop at the baseline, so it fades out instead of leaking downward
+        $halo = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $halo.AddBezier((P $left $bottom), $ls[1], $ls[2], $ls[3])
+        $halo.AddBezier($rs[0], $rs[1], $rs[2], (P $right $bottom))
+        foreach ($gl in @(@(30, 10), @(22, 14), @(14, 22), @(7, 34))) {
+            $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb($gl[1], 0, 229, 255)), ($stroke + $gl[0])
+            $pen.LineJoin = 'Round'; $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+            $g.DrawPath($pen, $halo); $g.DrawPath($pen, $bar); $g.DrawPath($pen, $cable)
+        }
+    }
+    $state = $g.Save()
+    $g.SetClip([System.Drawing.RectangleF]::new($bx - 100, $by - 200, $bw + 200, $bh + 200))   # flat leg ends on the baseline
+    $pen = New-Object System.Drawing.Pen $fill, $stroke
+    $pen.LineJoin = 'Round'
+    $g.DrawPath($pen, $body)
+    $g.DrawPath((New-Object System.Drawing.Pen $fill, ($stroke * 0.8)), $bar)
+    if ($detail) {
+        $wheelTop = $top + $half + $h * 0.06
+        $wheel = New-RoundRect ($cx - $stroke * 0.5) $wheelTop $stroke ($barY - $wheelTop - $h * 0.1) ($stroke / 2)
+        $g.DrawLine((New-Object System.Drawing.Pen $fill, ($stroke * 0.3)), $cx, ($wheelTop + 1), $cx, ($barY + $sag * 0.75))
+        $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 10, 16, 30)), ($stroke * 0.45)), $wheel)
+        $g.FillPath($fill, $wheel)
+    }
+    $cord = New-Object System.Drawing.Pen $fill, ($stroke * $(if ($detail) { 0.38 } else { 0.55 }))
+    $cord.StartCap = 'Round'; $cord.EndCap = 'Round'
+    $g.DrawPath($cord, $cable)
+    $g.Restore($state)
 }
 
 $sizes = 16, 20, 24, 32, 48, 64, 256

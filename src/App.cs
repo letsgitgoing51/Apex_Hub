@@ -266,17 +266,27 @@ namespace ApexMouseMapper
 
         string StartupCommand { get { return "\"" + Application.ExecutablePath + "\" --tray"; } }
 
-        // Reads the "start with Windows" entry and keeps its path current if the app was moved.
+        // Reads the "start with Windows" entry. It is pointed at this copy only when the copy it
+        // names no longer exists (the app was moved), so a second or test copy never takes it over.
         void InitStartup()
         {
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey, true))
             {
                 if (key == null) return;
-                startWithWindows = key.GetValue(RunName) != null || key.GetValue(OldRunName) != null;
+                string current = key.GetValue(RunName) as string;
+                startWithWindows = current != null || key.GetValue(OldRunName) != null;
                 key.DeleteValue(OldRunName, false);
-                if (startWithWindows && !StartupCommand.Equals(key.GetValue(RunName)))
+                if (startWithWindows && (current == null || !File.Exists(ExePath(current))))
                     key.SetValue(RunName, StartupCommand);
             }
+        }
+
+        // The program path from a command line such as "C:\path\app.exe" --tray.
+        static string ExePath(string command)
+        {
+            if (!command.StartsWith("\"")) return command.Split(' ')[0];
+            int end = command.IndexOf('"', 1);
+            return end > 0 ? command.Substring(1, end - 1) : command;
         }
 
         void SetStartup(bool on)
@@ -552,15 +562,27 @@ namespace ApexMouseMapper
 
         static void DrawTitle(Graphics g)
         {
-            using (GraphicsPath apex = new GraphicsPath())
+            using (GraphicsPath pex = new GraphicsPath())
             using (GraphicsPath rest = new GraphicsPath())
             {
-                apex.AddString("APEX", Theme.Display, (int)Theme.DisplayStyle, 34f, new PointF(34, 18), StringFormat.GenericTypographic);
-                float x = apex.GetBounds().Right + 12;
-                rest.AddString("MOUSE MAPPER", Theme.Display, (int)Theme.DisplayStyle, 34f, new PointF(x, 18), StringFormat.GenericTypographic);
-                Theme.Glow(g, apex, Theme.Cyan, 0.7f);
-                using (LinearGradientBrush b = new LinearGradientBrush(apex.GetBounds(), Theme.Cyan, Color.FromArgb(120, 200, 255), 90f))
-                    g.FillPath(b, apex);
+                // "A" is a drawn mouse sized to the font's capitals; "PEX" follows it.
+                pex.AddString("PEX", Theme.Display, (int)Theme.DisplayStyle, 34f, new PointF(0, 18), StringFormat.GenericTypographic);
+                RectangleF caps = pex.GetBounds();
+                RectangleF a = new RectangleF(36, caps.Top, caps.Height * 0.9f, caps.Height);
+                using (Matrix shift = new Matrix())
+                {
+                    shift.Translate(a.Right + 3 - caps.Left, 0);
+                    pex.Transform(shift);
+                }
+                RectangleF word = RectangleF.Union(a, pex.GetBounds());
+                rest.AddString("MOUSE MAPPER", Theme.Display, (int)Theme.DisplayStyle, 34f, new PointF(word.Right + 12, 18), StringFormat.GenericTypographic);
+
+                using (LinearGradientBrush b = new LinearGradientBrush(word, Theme.Cyan, Color.FromArgb(120, 200, 255), 90f))
+                {
+                    MouseLetter.Draw(g, a, b);
+                    Theme.Glow(g, pex, Theme.Cyan, 0.7f);
+                    g.FillPath(b, pex);
+                }
                 using (SolidBrush b = new SolidBrush(Theme.Text))
                     g.FillPath(b, rest);
             }
@@ -570,7 +592,7 @@ namespace ApexMouseMapper
                 string sub = Theme.Spaced("BUTTON REMAPPING CONSOLE");
                 g.DrawString(sub, Theme.Small, dim, 37, 63);
                 float w = g.MeasureString(sub, Theme.Small).Width;
-                g.DrawString(Theme.Spaced("//  V2.0.1"), Theme.Small, violet, 37 + w + 4, 63);
+                g.DrawString(Theme.Spaced("//  V2.1"), Theme.Small, violet, 37 + w + 4, 63);
             }
         }
 
