@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace ApexMouseMapper
+namespace ApexHub
 {
     static class Theme
     {
@@ -24,12 +24,17 @@ namespace ApexMouseMapper
         public static readonly FontFamily Display = Family("Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold", "Segoe UI");
         public static readonly FontStyle DisplayStyle = Display.Name.Contains("Semi") ? FontStyle.Regular : FontStyle.Bold;
         public static readonly FontFamily Body = Family("Segoe UI Semibold", "Segoe UI");
+        public static readonly FontFamily Plain = Family("Segoe UI");
 
         // Sizes are in logical pixels; the window scales everything for the screen's DPI.
         public static readonly Font Label = Px(Display, 11f, FontStyle.Regular);
         public static readonly Font Small = Px(Display, 10f, FontStyle.Regular);
         public static readonly Font Value = Px(Body, 15f, FontStyle.Regular);
         public static readonly Font Readout = Px(Display, 16f, DisplayStyle);
+        public static readonly Font Big = Px(Display, 44f, DisplayStyle);
+        public static readonly Font Heading = Px(Body, 20f, FontStyle.Regular);
+        public static readonly Font Row = Px(Body, 14f, FontStyle.Regular);
+        public static readonly Font Note = Px(Plain, 13f, FontStyle.Regular);
 
         static FontFamily Family(params string[] names)
         {
@@ -303,7 +308,7 @@ namespace ApexMouseMapper
     }
 
     // The "A" of APEX drawn as a mouse: the rounded front is the top of the A, the button
-    // seam is its crossbar, with the scroll wheel inside and the cable curling off the top.
+    // seam is its crossbar, with the scroll wheel inside and a little headset on top.
     static class MouseLetter
     {
         public static void Draw(Graphics g, RectangleF box, Brush fill)
@@ -328,16 +333,25 @@ namespace ApexMouseMapper
             float wheelTop = top + half + h * 0.06f;
             RectangleF wheel = new RectangleF(cx - stroke * 0.5f, wheelTop, stroke, barY - wheelTop - h * 0.1f);
 
+            // headset: an ear cup on each shoulder of the A and a band arching over the top
+            float cupY = top + h * 0.14f, cupW = stroke * 0.95f, cupH = h * 0.2f;
+            float cupX = AtHeight(leftSide, cupY).X - stroke * 0.95f;   // just outside the dome
+            RectangleF cupLeft = new RectangleF(cupX - cupW / 2, cupY - cupH / 2, cupW, cupH);
+            RectangleF cupRight = new RectangleF(2 * cx - cupX - cupW / 2, cupY - cupH / 2, cupW, cupH);
+
             using (GraphicsPath body = new GraphicsPath())
             using (GraphicsPath bar = new GraphicsPath())
-            using (GraphicsPath cable = new GraphicsPath())
+            using (GraphicsPath band = new GraphicsPath())
+            using (GraphicsPath cups = new GraphicsPath())
             using (GraphicsPath wheelPath = Theme.Round(wheel, wheel.Width / 2))
             {
                 body.AddBezier(leftSide[0], leftSide[1], leftSide[2], leftSide[3]);
                 body.AddBezier(rightSide[0], rightSide[1], rightSide[2], rightSide[3]);
                 bar.AddBezier(barLeft, new PointF(cx - w * 0.2f, barY + sag), new PointF(cx + w * 0.2f, barY + sag), barRight);
-                cable.AddBezier(new PointF(cx, top - half), new PointF(cx, top - h * 0.24f),
-                    new PointF(cx + w * 0.22f, top - h * 0.34f), new PointF(cx + w * 0.5f, top - h * 0.22f));
+                band.AddBezier(new PointF(cupLeft.X + cupW / 2, cupLeft.Y + cupW * 0.3f), new PointF(cupLeft.X + cupW * 0.2f, top - h * 0.36f),
+                    new PointF(cupRight.Right - cupW * 0.2f, top - h * 0.36f), new PointF(cupRight.X + cupW / 2, cupRight.Y + cupW * 0.3f));
+                cups.AddPath(Theme.Round(cupLeft, cupW / 2), false);
+                cups.AddPath(Theme.Round(cupRight, cupW / 2), false);
 
                 GraphicsState state = g.Save();
                 g.SetClip(new RectangleF(box.X - 40, box.Y - 60, box.Width + 80, box.Height + 60), CombineMode.Intersect);
@@ -350,6 +364,8 @@ namespace ApexMouseMapper
                     {
                         g.DrawPath(glow, body);
                         g.DrawPath(glow, bar);
+                        g.DrawPath(glow, band);
+                        g.DrawPath(glow, cups);
                     }
 
                 using (Pen pen = new Pen(fill, stroke) { LineJoin = LineJoin.Round })
@@ -361,8 +377,11 @@ namespace ApexMouseMapper
                 using (Pen gap = new Pen(Theme.Bg0, stroke * 0.45f))   // dark ring so the wheel stands apart
                     g.DrawPath(gap, wheelPath);
                 g.FillPath(fill, wheelPath);
-                using (Pen cord = new Pen(fill, stroke * 0.38f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    g.DrawPath(cord, cable);
+                using (Pen headband = new Pen(fill, stroke * 0.42f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    g.DrawPath(headband, band);
+                using (Pen gap = new Pen(Theme.Bg0, stroke * 0.4f))   // dark edge so the cups stand off the A
+                    g.DrawPath(gap, cups);
+                g.FillPath(fill, cups);
                 g.Restore(state);
             }
         }

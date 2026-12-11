@@ -1,4 +1,4 @@
-# Draws the Apex Mouse Mapper icon and saves it as assets\app.ico (16 to 256 pixels).
+# Draws the Apex Hub icon and saves it as assets\app.ico (16 to 256 pixels).
 # Only needed if you want to change the icon; build.ps1 uses the saved file.
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
@@ -71,8 +71,14 @@ function Draw-MouseA($g, [float]$bx, [float]$by, [float]$bw, [float]$bh, [float]
     $body.AddBezier($rs[0], $rs[1], $rs[2], $rs[3])
     $bar = New-Object System.Drawing.Drawing2D.GraphicsPath
     $bar.AddBezier($bl, (P ($cx - $w * 0.2) ($barY + $sag)), (P ($cx + $w * 0.2) ($barY + $sag)), $br)
-    $cable = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $cable.AddBezier((P $cx ($top - $half)), (P $cx ($top - $h * 0.24)), (P ($cx + $w * 0.22) ($top - $h * 0.34)), (P ($cx + $w * 0.5) ($top - $h * 0.22)))
+    # headset: ear cups just outside the dome and a band over the top
+    $cupY = $top + $h * 0.14; $cupW = $stroke * 0.95; $cupH = $h * 0.2
+    $cupX = (Get-PointAtHeight $ls $cupY).X - $stroke * 0.95
+    $cups = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $cups.AddPath((New-RoundRect ($cupX - $cupW / 2) ($cupY - $cupH / 2) $cupW $cupH ($cupW / 2)), $false)
+    $cups.AddPath((New-RoundRect (2 * $cx - $cupX - $cupW / 2) ($cupY - $cupH / 2) $cupW $cupH ($cupW / 2)), $false)
+    $band = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $band.AddBezier((P $cupX ($cupY - $cupH / 2 + $cupW * 0.3)), (P ($cupX - $cupW * 0.3) ($top - $h * 0.36)), (P (2 * $cx - $cupX + $cupW * 0.3) ($top - $h * 0.36)), (P (2 * $cx - $cupX) ($cupY - $cupH / 2 + $cupW * 0.3)))
 
     if ($glow) {
         # halo follows legs that stop at the baseline, so it fades out instead of leaking downward
@@ -82,7 +88,7 @@ function Draw-MouseA($g, [float]$bx, [float]$by, [float]$bw, [float]$bh, [float]
         foreach ($gl in @(@(30, 10), @(22, 14), @(14, 22), @(7, 34))) {
             $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb($gl[1], 0, 229, 255)), ($stroke + $gl[0])
             $pen.LineJoin = 'Round'; $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
-            $g.DrawPath($pen, $halo); $g.DrawPath($pen, $bar); $g.DrawPath($pen, $cable)
+            $g.DrawPath($pen, $halo); $g.DrawPath($pen, $bar); $g.DrawPath($pen, $band); $g.DrawPath($pen, $cups)
         }
     }
     $state = $g.Save()
@@ -98,9 +104,11 @@ function Draw-MouseA($g, [float]$bx, [float]$by, [float]$bw, [float]$bh, [float]
         $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 10, 16, 30)), ($stroke * 0.45)), $wheel)
         $g.FillPath($fill, $wheel)
     }
-    $cord = New-Object System.Drawing.Pen $fill, ($stroke * $(if ($detail) { 0.38 } else { 0.55 }))
-    $cord.StartCap = 'Round'; $cord.EndCap = 'Round'
-    $g.DrawPath($cord, $cable)
+    $bandPen = New-Object System.Drawing.Pen $fill, ($stroke * $(if ($detail) { 0.42 } else { 0.55 }))
+    $bandPen.StartCap = 'Round'; $bandPen.EndCap = 'Round'
+    $g.DrawPath($bandPen, $band)
+    $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 10, 16, 30)), ($stroke * 0.4)), $cups)
+    $g.FillPath($fill, $cups)
     $g.Restore($state)
 }
 

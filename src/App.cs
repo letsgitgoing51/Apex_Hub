@@ -14,7 +14,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace ApexMouseMapper
+namespace ApexHub
 {
     static class Program
     {
@@ -25,6 +25,7 @@ namespace ApexMouseMapper
         static void Main(string[] args)
         {
             bool first;
+            // These names are kept from the Apex Mouse Mapper days, so an old copy and Apex Hub never run together.
             using (Mutex mutex = new Mutex(true, "ApexMouseMapper.SingleInstance", out first))
             using (EventWaitHandle showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "ApexMouseMapper.Show"))
             {
@@ -58,14 +59,14 @@ namespace ApexMouseMapper
 
         static void ShowError(object error)
         {
-            MessageBox.Show("Apex Mouse Mapper ran into a problem:\n\n" + error, MainForm.AppName,
+            MessageBox.Show("Apex Hub ran into a problem:\n\n" + error, MainForm.AppName,
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
-    public class MainForm : Form
+    public partial class MainForm : Form
     {
-        public const string AppName = "Apex Mouse Mapper";
+        public const string AppName = "Apex Hub";
         const float W = 960f, H = 640f;   // logical size; scaled for the screen's DPI
 
         delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
@@ -85,8 +86,8 @@ namespace ApexMouseMapper
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        const string RunName = "ApexMouseMapper";
-        const string OldRunName = "MouseRemapper";
+        const string RunName = "ApexHub";
+        static readonly string[] OldRunNames = { "MouseRemapper", "ApexMouseMapper" };   // earlier names of the app
 
         // Picture parts: Button values 0-5, then the left button.
         static readonly string[] PartNames = {
@@ -130,7 +131,7 @@ namespace ApexMouseMapper
         static readonly RectangleF StartupRect = new RectangleF(232, 578, 240, 32);
 
         readonly Engine engine = new Engine();
-        readonly string configPath = Path.Combine(Application.StartupPath, "apex-mouse-mapper.ini");
+        readonly string configPath = Path.Combine(Application.StartupPath, "apex-hub.ini");
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ToolStripMenuItem enabledItem = new ToolStripMenuItem("Remapping on");
         readonly System.Windows.Forms.Timer animTimer = new System.Windows.Forms.Timer();
@@ -163,24 +164,37 @@ namespace ApexMouseMapper
             Icon appIcon = LoadIcon();
             Icon = appIcon;
             LoadSettings();
+            InitStages();
+            if (needsSave) Save();   // write the starter profiles straight away
             InitStartup();
+            InitTabs();
 
             animTimer.Interval = 15;
             animTimer.Tick += OnAnimate;
 
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Renderer = new DarkRenderer();
-            menu.Items.Add("Open " + AppName, null, delegate { ShowWindow(); });
-            enabledItem.Checked = engine.Enabled;
             enabledItem.Click += delegate { SetEnabled(!engine.Enabled); };
-            menu.Items.Add(enabledItem);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit", null, delegate { Quit(); });
+            menu.Opening += delegate
+            {
+                menu.Items.Clear();
+                menu.Items.Add("Open " + AppName, null, delegate { ShowWindow(); });
+                menu.Items.Add(new ToolStripSeparator());
+                AddProfileItems(menu.Items);
+                menu.Items.Add(new ToolStripSeparator());
+                enabledItem.Checked = engine.Enabled;
+                menu.Items.Add(enabledItem);
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add("Exit", null, delegate { Quit(); });
+            };
+            menu.Items.Add("-");   // lets the menu open; its items are built in Opening
             tray.Icon = new Icon(appIcon, SystemInformation.SmallIconSize);
-            tray.Text = AppName;
+            tray.Text = AppName + " \u00B7 " + profile.Name;
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += delegate { ShowWindow(); };
             tray.Visible = true;
+            InitAudio(appIcon);
+            InitStats();
         }
 
         static Icon LoadIcon()
@@ -196,7 +210,28 @@ namespace ApexMouseMapper
             if (!IsHandleCreated) CreateHandle();   // needed for BeginInvoke even while the window is hidden
             engine.Output = delegate(ActionDef a, bool down)
             {
-                // send after the hook returns; Windows drops hooks that are slow to answer
+                // act after the hook returns; Windows drops hooks that are slow to answer
+                if (a.Kind == Kind.MicMute)
+                {
+                    if (down) BeginInvoke((MethodInvoker)ToggleMic);
+                    return;
+                }
+                if (a.Kind == Kind.PushToTalk)
+                {
+                    bool held = down;
+                    BeginInvoke((MethodInvoker)delegate { PushToTalk(held); });
+                    return;
+                }
+                if (a.Kind == Kind.NextOutput)
+                {
+                    if (down) BeginInvoke((MethodInvoker)NextOutput);
+                    return;
+                }
+                if (a.Kind == Kind.NextStage)
+                {
+                    if (down) BeginInvoke((MethodInvoker)NextStage);
+                    return;
+                }
                 BeginInvoke((MethodInvoker)delegate { Injector.Send(a, down); });
             };
             engine.Pressed = delegate(Button b) { Report((int)b); };
@@ -204,14 +239,18 @@ namespace ApexMouseMapper
             using (ProcessModule module = Process.GetCurrentProcess().MainModule)
                 hook = SetWindowsHookEx(14, hookProc, GetModuleHandle(module.ModuleName), 0);
             if (hook == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+            StartAutoSwitch();
         }
 
         IntPtr OnMouse(int code, IntPtr wParam, IntPtr lParam)
         {
             int message = (int)wParam;
-            if (code >= 0 && message != 0x200)   // skip plain mouse movement
+            if (code >= 0 && message == 0x200)
+                StatsMove(Marshal.ReadInt32(lParam, 0), Marshal.ReadInt32(lParam, 4));   // movement: only counted
+            else if (code >= 0)
             {
                 MSLLHOOKSTRUCT data = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
+                if (data.dwExtraInfo != Engine.Marker) StatsInput(message, data.mouseData);
                 if (message == 0x201 && data.dwExtraInfo != Engine.Marker) Report(MouseArt.LeftPart);
                 if (engine.Handle(message, data.mouseData, data.dwExtraInfo)) return new IntPtr(1);
             }
@@ -232,39 +271,6 @@ namespace ApexMouseMapper
 
         // ---------- settings ----------
 
-        void LoadSettings()
-        {
-            string old = Path.Combine(Application.StartupPath, "mouse-remapper.ini");
-            try { if (!File.Exists(configPath) && File.Exists(old)) File.Move(old, configPath); }
-            catch (IOException) { }
-            if (!File.Exists(configPath)) return;
-            foreach (string line in File.ReadAllLines(configPath))
-            {
-                string[] pair = line.Split('=');
-                if (pair.Length != 2) continue;
-                if (pair[0] == "Enabled") engine.Enabled = pair[1] != "0";
-                else if (Enum.IsDefined(typeof(Button), pair[0]))
-                    engine.Map[(Button)Enum.Parse(typeof(Button), pair[0])] = Actions.Parse(pair[1]);
-            }
-        }
-
-        void Save()
-        {
-            List<string> lines = new List<string>();
-            lines.Add("Enabled=" + (engine.Enabled ? "1" : "0"));
-            foreach (KeyValuePair<Button, ActionDef> p in engine.Map) lines.Add(p.Key + "=" + p.Value.Id);
-            try
-            {
-                File.WriteAllLines(configPath, lines.ToArray());
-                notice = null;
-            }
-            catch (Exception ex)
-            {
-                if (!(ex is IOException) && !(ex is UnauthorizedAccessException)) throw;
-                notice = "COULD NOT SAVE SETTINGS: " + ex.Message;
-            }
-        }
-
         string StartupCommand { get { return "\"" + Application.ExecutablePath + "\" --tray"; } }
 
         // Reads the "start with Windows" entry. It is pointed at this copy only when the copy it
@@ -275,8 +281,12 @@ namespace ApexMouseMapper
             {
                 if (key == null) return;
                 string current = key.GetValue(RunName) as string;
-                startWithWindows = current != null || key.GetValue(OldRunName) != null;
-                key.DeleteValue(OldRunName, false);
+                startWithWindows = current != null;
+                foreach (string old in OldRunNames)
+                {
+                    if (key.GetValue(old) != null) startWithWindows = true;
+                    key.DeleteValue(old, false);
+                }
                 if (startWithWindows && (current == null || !File.Exists(ExePath(current))))
                     key.SetValue(RunName, StartupCommand);
             }
@@ -306,6 +316,7 @@ namespace ApexMouseMapper
             engine.Enabled = on;
             enabledItem.Checked = on;
             Save();
+            ApplyPttState();
             Invalidate();
         }
 
@@ -332,14 +343,22 @@ namespace ApexMouseMapper
 
         // ---------- interaction ----------
 
+        PointF Logical(Point p) { return new PointF(p.X / scale, p.Y / scale); }
+
         int HitTest(Point p)
         {
-            PointF q = new PointF(p.X / scale, p.Y / scale);
-            for (int i = 0; i < callouts.Length; i++)
-                if (callouts[i].Card.Contains(q)) return i;
+            PointF q = Logical(p);
+            for (int i = 0; i < TabNames.Length; i++)
+                if (TabRect(i).Contains(q)) return HitTab0 + i;
             if (PillRect.Contains(q)) return HitPill;
             if (RemapRect.Contains(q)) return HitRemap;
             if (StartupRect.Contains(q)) return HitStartup;
+            if (tab == TabSpeed) return HitSensitivity(q);
+            if (tab == TabAudio) return HitAudio(q);
+            if (tab == TabDevice) return HitDevice(q);
+            if (tab == TabStats) return HitStats(q);
+            for (int i = 0; i < callouts.Length; i++)
+                if (callouts[i].Card.Contains(q)) return i;
             return -1;
         }
 
@@ -347,14 +366,32 @@ namespace ApexMouseMapper
         {
             if (h == hover) return;
             hover = h;
-            Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
+            Cursor = h < 0 ? Cursors.Default : (h == HitPad ? Cursors.SizeWE : Cursors.Hand);
             Invalidate();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            SetHover(HitTest(e.Location));
+            if (sliderDrag >= 0) SensitivityDrag(Logical(e.Location));
+            else if (audioDrag >= 0) AudioDrag(Logical(e.Location));
+            else SetHover(HitTest(e.Location));
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (sliderDrag >= 0) EndSliderDrag();
+            audioDrag = -1;
+            if (dpiDragging) FinishDpi();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (tab == TabSpeed) SensitivityWheel(HitTest(e.Location), e.Delta);
+            else if (tab == TabAudio) AudioWheel(HitTest(e.Location), e.Delta);
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -373,9 +410,15 @@ namespace ApexMouseMapper
                 capturing = -1;   // clicking anywhere cancels waiting for a shortcut
                 Invalidate();
             }
-            if (hit >= 0 && hit < callouts.Length) OpenPicker(hit);
-            else if (hit == HitPill || hit == HitRemap) SetEnabled(!engine.Enabled);
+            if (hit >= HitTab0 && hit < HitTab0 + TabNames.Length) SetTab(hit - HitTab0);
+            else if (hit == HitPill) ShowProfileMenu();
+            else if (hit == HitRemap) SetEnabled(!engine.Enabled);
             else if (hit == HitStartup) SetStartup(!startWithWindows);
+            else if (tab == TabSpeed) SensitivityDown(hit, Logical(e.Location));
+            else if (tab == TabAudio) AudioDown(hit, Logical(e.Location));
+            else if (tab == TabDevice) DeviceDown(hit);
+            else if (tab == TabStats) StatsDown(hit);
+            else if (hit >= 0 && hit < callouts.Length) OpenPicker(hit);
         }
 
         void OpenPicker(int index)
@@ -400,6 +443,7 @@ namespace ApexMouseMapper
             }
             engine.Map[callouts[index].Button] = a;
             Save();
+            ApplyPttState();
             Invalidate();
         }
 
@@ -483,11 +527,21 @@ namespace ApexMouseMapper
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.ScaleTransform(scale, scale);
 
-            DrawMouse(g);
-            for (int i = 0; i < callouts.Length; i++) DrawLine(g, i);
-            for (int i = 0; i < callouts.Length; i++) DrawCard(g, i);
+            DrawTabs(g);
+            if (tab == TabSpeed) DrawSensitivityTab(g);
+            else if (tab == TabAudio) DrawAudioTab(g);
+            else if (tab == TabDevice) DrawDeviceTab(g);
+            else if (tab == TabStats) DrawStatsTab(g);
+            else
+            {
+                Brackets(g, new RectangleF(326, 112, 308, 432), 16);
+                DrawText(g, Theme.Spaced("INPUT MAP  \u00B7  " + profile.Name.ToUpperInvariant() + " PROFILE"), Theme.Small, Theme.A(Theme.Cyan, 120), new RectangleF(348, 104, 300, 16), StringAlignment.Near);
+                DrawMouse(g);
+                for (int i = 0; i < callouts.Length; i++) DrawLine(g, i);
+                for (int i = 0; i < callouts.Length; i++) DrawCard(g, i);
+                DrawReadout(g);
+            }
             DrawPill(g);
-            DrawReadout(g);
             DrawToggle(g, RemapRect, engine.Enabled, hover == HitRemap, "REMAPPING");
             DrawToggle(g, StartupRect, startWithWindows, hover == HitStartup, "START WITH WINDOWS");
         }
@@ -531,10 +585,6 @@ namespace ApexMouseMapper
                 AccentLine(g, 556, true);
 
                 DrawTitle(g);
-                Brackets(g, new RectangleF(326, 112, 308, 432), 16);
-                using (StringFormat f = Theme.Format(StringAlignment.Near))
-                using (SolidBrush b = new SolidBrush(Theme.A(Theme.Cyan, 120)))
-                    g.DrawString(Theme.Spaced("INPUT MAP"), Theme.Small, b, new RectangleF(348, 104, 200, 16), f);
 
                 using (StringFormat f = Theme.Format(StringAlignment.Far))
                 using (SolidBrush b = new SolidBrush(Theme.Dim))
@@ -575,11 +625,11 @@ namespace ApexMouseMapper
                 RectangleF a = new RectangleF(36, caps.Top, caps.Height * 0.9f, caps.Height);
                 using (Matrix shift = new Matrix())
                 {
-                    shift.Translate(a.Right + 3 - caps.Left, 0);
+                    shift.Translate(a.Right + 7 - caps.Left, 0);   // room for the ear cup
                     pex.Transform(shift);
                 }
                 RectangleF word = RectangleF.Union(a, pex.GetBounds());
-                rest.AddString("MOUSE MAPPER", Theme.Display, (int)Theme.DisplayStyle, 34f, new PointF(word.Right + 12, 18), StringFormat.GenericTypographic);
+                rest.AddString("HUB", Theme.Display, (int)Theme.DisplayStyle, 34f, new PointF(word.Right + 12, 18), StringFormat.GenericTypographic);
 
                 using (LinearGradientBrush b = new LinearGradientBrush(word, Theme.Cyan, Color.FromArgb(120, 200, 255), 90f))
                 {
@@ -593,7 +643,7 @@ namespace ApexMouseMapper
             using (SolidBrush dim = new SolidBrush(Theme.Dim))
             using (SolidBrush violet = new SolidBrush(Theme.Violet))
             {
-                string sub = Theme.Spaced("BUTTON REMAPPING CONSOLE");
+                string sub = Theme.Spaced("MOUSE & AUDIO CONTROL");
                 g.DrawString(sub, Theme.Small, dim, 37, 63);
                 float w = g.MeasureString(sub, Theme.Small).Width;
                 g.DrawString(Theme.Spaced("//  V" + Version), Theme.Small, violet, 37 + w + 4, 63);
@@ -721,10 +771,13 @@ namespace ApexMouseMapper
                 g.DrawLines(chevron, new[] { new PointF(cx - 5, cy - 3), new PointF(cx, cy + 2), new PointF(cx + 5, cy - 3) });
         }
 
+        // The profile switcher at the top right; amber when remapping is paused.
         void DrawPill(Graphics g)
         {
             bool on = engine.Enabled, hot = hover == HitPill;
             Color c = on ? Theme.Cyan : Theme.Amber;
+            DrawText(g, Theme.Spaced(on ? "PROFILE" : "PROFILE  \u00B7  PAUSED"), Theme.Small, Theme.A(c, 170),
+                new RectangleF(PillRect.X + 14, PillRect.Y - 18, PillRect.Width, 14), StringAlignment.Near);
             using (GraphicsPath p = Theme.Round(PillRect, PillRect.Height / 2))
             {
                 if (hot) Theme.Glow(g, p, c, 0.6f);
@@ -734,10 +787,11 @@ namespace ApexMouseMapper
             float cx = PillRect.X + 20, cy = PillRect.Y + PillRect.Height / 2;
             using (SolidBrush b = new SolidBrush(Theme.A(c, 60))) g.FillEllipse(b, cx - 7, cy - 7, 14, 14);
             using (SolidBrush b = new SolidBrush(c)) g.FillEllipse(b, cx - 3.5f, cy - 3.5f, 7, 7);
-            using (StringFormat f = Theme.Format(StringAlignment.Near))
-            using (SolidBrush b = new SolidBrush(c))
-                g.DrawString(Theme.Spaced(on ? "ACTIVE" : "PAUSED"), Theme.Label, b,
-                    new RectangleF(PillRect.X + 36, PillRect.Y + 2.5f, PillRect.Width - 40, PillRect.Height), f);
+            DrawText(g, Theme.Spaced(profile.Name.ToUpperInvariant()), Theme.Label, Theme.Text,
+                new RectangleF(PillRect.X + 34, PillRect.Y + 2.5f, PillRect.Width - 62, PillRect.Height), StringAlignment.Near);
+            float vx = PillRect.Right - 20, vy = cy;
+            using (Pen chevron = new Pen(hot ? Theme.Cyan : Theme.Dim, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(chevron, new[] { new PointF(vx - 4, vy - 2), new PointF(vx, vy + 2), new PointF(vx + 4, vy - 2) });
         }
 
         void DrawReadout(Graphics g)
@@ -799,6 +853,9 @@ namespace ApexMouseMapper
         void Quit()
         {
             if (picker != null) picker.Close();
+            ReleasePtt();   // never leave the microphone muted by push-to-talk
+            SaveStats();
+            StopAutoSwitch();
             UnhookWindowsHookEx(hook);
             engine.ReleaseAll();
             Application.DoEvents();   // let the queued releases go out
@@ -809,7 +866,16 @@ namespace ApexMouseMapper
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (Visible) return;
+            if (Visible)
+            {
+                if (tab == TabSpeed) RefreshPointerState();
+                if (tab == TabDevice) StartDeviceTab();
+                if (tab == TabAudio) StartAudioTab();
+                return;
+            }
+            StopDeviceTab();
+            StopAudioTab();
+            sliderDrag = -1;
             capturing = -1;
             animTimer.Stop();
             for (int i = 0; i < flash.Length; i++) flash[i] = 0;

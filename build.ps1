@@ -1,4 +1,4 @@
-# Builds bin\ApexMouseMapper.exe with the C# compiler that ships with Windows.
+# Builds bin\ApexHub.exe with the C# compiler that ships with Windows.
 # Usage: powershell -ExecutionPolicy Bypass -File build.ps1
 $ErrorActionPreference = 'Stop'
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -6,7 +6,7 @@ if (-not (Test-Path $csc)) { throw "C# compiler not found at $csc (.NET Framewor
 
 $bin = Join-Path $PSScriptRoot 'bin'
 $icon = Join-Path $PSScriptRoot 'assets\app.ico'
-$out = Join-Path $bin 'ApexMouseMapper.exe'
+$out = Join-Path $bin 'ApexHub.exe'
 New-Item -ItemType Directory -Force $bin | Out-Null
 
 & $csc /nologo /target:winexe /optimize+ "/out:$out" `

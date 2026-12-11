@@ -4,11 +4,11 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace ApexMouseMapper
+namespace ApexHub
 {
     public enum Button { Right, Middle, Back, Forward, TiltLeft, TiltRight }
 
-    public enum Kind { Default, Disabled, Click, Keys }
+    public enum Kind { Default, Disabled, Click, Keys, NextStage, MicMute, PushToTalk, NextOutput }
 
     public class ActionDef
     {
@@ -35,6 +35,10 @@ namespace ApexMouseMapper
             list.Add(new ActionDef { Id = "leftclick", Label = "Left click", Group = "MOUSE", Kind = Kind.Click, LeftClick = true });
             list.Add(new ActionDef { Id = "rightclick", Label = "Right click", Group = "MOUSE", Kind = Kind.Click, Click = Button.Right });
             list.Add(new ActionDef { Id = "middleclick", Label = "Middle click", Group = "MOUSE", Kind = Kind.Click, Click = Button.Middle });
+            list.Add(new ActionDef { Id = "nextprofile", Label = "Next sensitivity stage", Group = "SPEED", Kind = Kind.NextStage });
+            list.Add(new ActionDef { Id = "micmute", Label = "Mute / unmute microphone", Group = "AUDIO", Kind = Kind.MicMute });
+            list.Add(new ActionDef { Id = "pushtotalk", Label = "Push to talk (hold)", Group = "AUDIO", Kind = Kind.PushToTalk });
+            list.Add(new ActionDef { Id = "nextoutput", Label = "Next audio output", Group = "AUDIO", Kind = Kind.NextOutput });
             Add(list, "EDIT", "copy", "Copy (Ctrl+C)", System.Windows.Forms.Keys.ControlKey, System.Windows.Forms.Keys.C);
             Add(list, "EDIT", "paste", "Paste (Ctrl+V)", System.Windows.Forms.Keys.ControlKey, System.Windows.Forms.Keys.V);
             Add(list, "EDIT", "cut", "Cut (Ctrl+X)", System.Windows.Forms.Keys.ControlKey, System.Windows.Forms.Keys.X);
@@ -94,7 +98,7 @@ namespace ApexMouseMapper
     public class Engine
     {
         public bool Enabled = true;
-        public readonly Dictionary<Button, ActionDef> Map = new Dictionary<Button, ActionDef>();
+        public Dictionary<Button, ActionDef> Map = new Dictionary<Button, ActionDef>();   // the current profile's mappings
 
         // Called with (action, true) on press and (action, false) on release.
         public Action<ActionDef, bool> Output;
