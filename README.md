@@ -30,7 +30,7 @@ One small Windows app for your mouse and audio. Remap mouse buttons, switch sens
 **Device and stats**
 - **Mouse details:** name, maker, connection and buttons.
 - **Tests:** a polling-rate test, and a DPI test you can run with a ruler, a bank card or an A4 page.
-- **Usage stats:** clicks per button, scroll and pointer travel, today and all time.
+- **Usage stats:** clicks per button, scroll and pointer travel, listening time and top apps, and microphone talk, in-use and muted time, today and all time.
 
 **Everyday use**
 - **Runs in the tray:** closing the window keeps it running near the clock.

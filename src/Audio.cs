@@ -259,6 +259,30 @@ namespace ApexHub
             }
         }
 
+        // True when some program is recording from this microphone right now (a call, a recorder...).
+        public bool CaptureActive(string id)
+        {
+            IAudioSessionManager2 manager = Activate(id, IidSessionManager2) as IAudioSessionManager2;
+            if (manager == null) return false;
+            try
+            {
+                IAudioSessionEnumerator sessions;
+                if (manager.GetSessionEnumerator(out sessions) != 0) return false;
+                int count;
+                sessions.GetCount(out count);
+                for (int i = 0; i < count; i++)
+                {
+                    IAudioSessionControl2 s;
+                    if (sessions.GetSession(i, out s) != 0 || s == null) continue;
+                    int state;
+                    if (s.GetState(out state) == 0 && state == 1) return true;   // 1 = active
+                }
+            }
+            catch (COMException) { }
+            catch (InvalidCastException) { }
+            return false;
+        }
+
         // Apps currently using the default output, grouped by program.
         public List<AppAudio> Sessions()
         {

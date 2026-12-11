@@ -24,12 +24,22 @@ namespace ApexHub
 
         // Audio: seconds with sound playing, seconds of that at high volume, and seconds per app.
         public long TodayListen, TotalListen, TodayLoud, TotalLoud;
+        // Microphone: seconds an app was using it, seconds you were talking, seconds it was muted while in use.
+        public long TodayMicOpen, TotalMicOpen, TodayTalk, TotalTalk, TodayMicMuted, TotalMicMuted;
         public Dictionary<string, long> TodayApps = new Dictionary<string, long>(), TotalApps = new Dictionary<string, long>();
 
         public void Listen(bool loud)
         {
             TodayListen++; TotalListen++;
             if (loud) { TodayLoud++; TotalLoud++; }
+            Dirty = true;
+        }
+
+        public void MicSecond(bool talking, bool muted)
+        {
+            TodayMicOpen++; TotalMicOpen++;
+            if (muted) { TodayMicMuted++; TotalMicMuted++; }
+            else if (talking) { TodayTalk++; TotalTalk++; }
             Dirty = true;
         }
 
@@ -55,6 +65,7 @@ namespace ApexHub
             TodayScroll = 0;
             TodayCm = 0;
             TodayListen = TodayLoud = 0;
+            TodayMicOpen = TodayTalk = TodayMicMuted = 0;
             TodayApps.Clear();
             Day = DateTime.Today;
             Dirty = true;
@@ -67,6 +78,7 @@ namespace ApexHub
             TodayScroll = TotalScroll = 0;
             TodayCm = TotalCm = 0;
             TodayListen = TotalListen = TodayLoud = TotalLoud = 0;
+            TodayMicOpen = TotalMicOpen = TodayTalk = TotalTalk = TodayMicMuted = TotalMicMuted = 0;
             TodayApps.Clear();
             TotalApps.Clear();
             Day = Since = DateTime.Today;
@@ -94,6 +106,12 @@ namespace ApexHub
                 else if (key == "TotalListen" && long.TryParse(value, out n)) TotalListen = n;
                 else if (key == "TodayLoud" && long.TryParse(value, out n)) TodayLoud = n;
                 else if (key == "TotalLoud" && long.TryParse(value, out n)) TotalLoud = n;
+                else if (key == "TodayMicOpen" && long.TryParse(value, out n)) TodayMicOpen = n;
+                else if (key == "TotalMicOpen" && long.TryParse(value, out n)) TotalMicOpen = n;
+                else if (key == "TodayTalk" && long.TryParse(value, out n)) TodayTalk = n;
+                else if (key == "TotalTalk" && long.TryParse(value, out n)) TotalTalk = n;
+                else if (key == "TodayMicMuted" && long.TryParse(value, out n)) TodayMicMuted = n;
+                else if (key == "TotalMicMuted" && long.TryParse(value, out n)) TotalMicMuted = n;
                 else if (key.StartsWith("TodayApp:") && long.TryParse(value, out n)) TodayApps[key.Substring(9)] = n;
                 else if (key.StartsWith("TotalApp:") && long.TryParse(value, out n)) TotalApps[key.Substring(9)] = n;
                 else
@@ -125,6 +143,12 @@ namespace ApexHub
             lines.Add("TotalListen=" + TotalListen);
             lines.Add("TodayLoud=" + TodayLoud);
             lines.Add("TotalLoud=" + TotalLoud);
+            lines.Add("TodayMicOpen=" + TodayMicOpen);
+            lines.Add("TotalMicOpen=" + TotalMicOpen);
+            lines.Add("TodayTalk=" + TodayTalk);
+            lines.Add("TotalTalk=" + TotalTalk);
+            lines.Add("TodayMicMuted=" + TodayMicMuted);
+            lines.Add("TotalMicMuted=" + TotalMicMuted);
             foreach (KeyValuePair<string, long> a in TodayApps) lines.Add("TodayApp:" + a.Key + "=" + a.Value);
             foreach (KeyValuePair<string, long> a in TotalApps) lines.Add("TotalApp:" + a.Key + "=" + a.Value);
             try
@@ -151,7 +175,9 @@ namespace ApexHub
         static readonly RectangleF ClicksCard = new RectangleF(36, 108, 400, 432);
         static readonly RectangleF ScrollCard = new RectangleF(450, 108, 220, 210);
         static readonly RectangleF TravelCard = new RectangleF(450, 330, 220, 210);
-        static readonly RectangleF AudioStatsCard = new RectangleF(700, 108, 224, 432);
+        static readonly RectangleF AudioStatsCard = new RectangleF(700, 108, 224, 280);
+        static readonly RectangleF MicStatsCard = new RectangleF(700, 400, 224, 140);
+        const float TalkLevel = 0.04f;   // mic level that counts as speaking rather than background noise
         static readonly RectangleF StatsResetRect = new RectangleF(ClicksCard.Right - 96, ClicksCard.Bottom - 36, 78, 24);
         const float HighVolume = 0.8f;
         static readonly int[] StatsOrder = { 6, 0, 1, 2, 3, 4, 5 };
@@ -242,16 +268,25 @@ namespace ApexHub
             return (cm / 100000).ToString("0.00") + " km";
         }
 
-        // Once a second: is sound playing, how loud, and from which apps.
+        // Once a second: is sound playing, how loud, and from which apps; and is the mic in use.
         void AudioSample()
         {
             if (audio == null || !audio.Available) return;
             if (audio.Changed && tab != TabAudio) audio.Refresh();
+            MicSample();
             string id = audio.DefaultId(false);
             if (id == null || audio.GetMute(id) || audio.Peak(id) < 0.01f) return;
             stats.Listen(audio.GetVolume(id) >= HighVolume);
             foreach (AppAudio a in audio.Sessions())
                 if (a.Key != "system" && !a.Mute && a.Peak >= 0.01f) stats.AppSecond(a.Name);
+        }
+
+        void MicSample()
+        {
+            string mic = audio.DefaultId(true);
+            if (mic == null || !audio.CaptureActive(mic)) return;
+            bool muted = audio.GetMute(mic);
+            stats.MicSecond(!muted && audio.Peak(mic) >= TalkLevel, muted);
         }
 
         static string Duration(long seconds)
@@ -304,34 +339,49 @@ namespace ApexHub
 
             // ---- audio ----
             r = AudioStatsCard;
-            Panel(g, r, "AUDIO");
-            BigStacked(g, Duration(stats.TodayListen), "LISTENED TODAY", r, 46);
-            DrawText(g, Theme.Spaced("ALL TIME  " + Duration(stats.TotalListen).ToUpperInvariant()), Theme.Small, Theme.Dim, new RectangleF(r.X + 20, r.Y + 128, r.Width - 40, 16), StringAlignment.Near);
+            Panel(g, r, "LISTENING");
+            BigStacked(g, Duration(stats.TodayListen), "LISTENED TODAY", r, 42);
+            DrawText(g, Theme.Spaced("ALL TIME  " + Duration(stats.TotalListen).ToUpperInvariant()), Theme.Small, Theme.Dim, new RectangleF(r.X + 20, r.Y + 114, r.Width - 40, 16), StringAlignment.Near);
 
-            float y2 = r.Y + 160;
+            float y2 = r.Y + 140;
             using (Pen line = new Pen(Theme.A(Theme.Cyan, 22), 1f)) g.DrawLine(line, r.X + 20, y2, r.Right - 20, y2);
-            Color loudColor = stats.TodayLoud >= 3600 ? Theme.Amber : Theme.Text;
-            DrawText(g, Theme.Spaced("HIGH VOLUME TODAY"), Theme.Small, Theme.Dim, new RectangleF(r.X + 20, y2 + 12, r.Width - 40, 16), StringAlignment.Near);
-            DrawText(g, Duration(stats.TodayLoud), Theme.Heading, loudColor, new RectangleF(r.X + 20, y2 + 30, r.Width - 40, 28), StringAlignment.Near);
-            DrawText(g, Theme.Spaced("ABOVE 80% VOLUME"), Theme.Small, Theme.Idle, new RectangleF(r.X + 20, y2 + 60, r.Width - 40, 16), StringAlignment.Near);
+            DrawText(g, Theme.Spaced("OVER 80% VOLUME"), Theme.Small, Theme.Dim, new RectangleF(r.X + 20, y2 + 12, r.Width - 110, 16), StringAlignment.Near);
+            DrawText(g, Duration(stats.TodayLoud), Theme.Row, stats.TodayLoud >= 3600 ? Theme.Amber : Theme.Text, new RectangleF(r.Right - 100, y2 + 9, 80, 22), StringAlignment.Far);
 
-            float y3 = y2 + 90;
+            float y3 = y2 + 40;
             using (Pen line = new Pen(Theme.A(Theme.Cyan, 22), 1f)) g.DrawLine(line, r.X + 20, y3, r.Right - 20, y3);
-            DrawText(g, Theme.Spaced("TOP APPS TODAY"), Theme.Small, Theme.Dim, new RectangleF(r.X + 20, y3 + 12, r.Width - 40, 16), StringAlignment.Near);
+            DrawText(g, Theme.Spaced("TOP APPS TODAY"), Theme.Small, Theme.Dim, new RectangleF(r.X + 20, y3 + 10, r.Width - 40, 16), StringAlignment.Near);
             List<KeyValuePair<string, long>> top = new List<KeyValuePair<string, long>>(stats.TodayApps);
             top.Sort(delegate(KeyValuePair<string, long> a, KeyValuePair<string, long> b) { return b.Value.CompareTo(a.Value); });
             if (top.Count == 0)
-                Para(g, "Nothing played yet today.", new RectangleF(r.X + 20, y3 + 34, r.Width - 40, 40), Theme.Idle);
+                Para(g, "Nothing played yet today.", new RectangleF(r.X + 20, y3 + 32, r.Width - 40, 40), Theme.Idle);
             long most = top.Count > 0 ? Math.Max(1, top[0].Value) : 1;
-            for (int i = 0; i < Math.Min(4, top.Count); i++)
+            for (int i = 0; i < Math.Min(2, top.Count); i++)
             {
-                float y = y3 + 36 + i * 34;
+                float y = y3 + 32 + i * 34;
                 DrawText(g, top[i].Key, Theme.Row, Theme.Text, new RectangleF(r.X + 20, y, r.Width - 100, 20), StringAlignment.Near);
                 DrawText(g, Duration(top[i].Value), Theme.Small, Theme.Dim, new RectangleF(r.Right - 86, y + 2, 66, 18), StringAlignment.Far);
                 RectangleF bar = new RectangleF(r.X + 20, y + 22, (r.Width - 40) * top[i].Value / most, 4);
                 using (GraphicsPath p = Theme.Round(new RectangleF(bar.X, bar.Y, Math.Max(4, bar.Width), bar.Height), 2))
                 using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X + 19, bar.Y, r.Width - 38, bar.Height), Theme.Violet, Theme.Cyan, 0f))
                     g.FillPath(b, p);
+            }
+
+            // ---- microphone ----
+            r = MicStatsCard;
+            Panel(g, r, "MICROPHONE");
+            DrawText(g, Theme.Spaced("TODAY"), Theme.Small, Theme.Dim, new RectangleF(r.Right - 140, r.Y + 15, 64, 16), StringAlignment.Far);
+            DrawText(g, Theme.Spaced("ALL"), Theme.Small, Theme.Dim, new RectangleF(r.Right - 76, r.Y + 15, 56, 16), StringAlignment.Far);
+            string[] labels = { "TALKING", "IN USE", "MUTED" };
+            long[] micToday = { stats.TodayTalk, stats.TodayMicOpen, stats.TodayMicMuted };
+            long[] micTotal = { stats.TotalTalk, stats.TotalMicOpen, stats.TotalMicMuted };
+            for (int i = 0; i < labels.Length; i++)
+            {
+                float y = r.Y + 44 + i * 30;
+                if (i > 0) using (Pen line = new Pen(Theme.A(Theme.Cyan, 16), 1f)) g.DrawLine(line, r.X + 20, y - 4, r.Right - 20, y - 4);
+                DrawText(g, Theme.Spaced(labels[i]), Theme.Small, Theme.Dim, new RectangleF(r.X + 20, y + 3, 80, 16), StringAlignment.Near);
+                DrawText(g, Duration(micToday[i]), Theme.Row, i == 0 ? Theme.Cyan : Theme.Text, new RectangleF(r.Right - 140, y, 64, 22), StringAlignment.Far);
+                DrawText(g, Duration(micTotal[i]), Theme.Small, Theme.Dim, new RectangleF(r.Right - 76, y + 3, 56, 18), StringAlignment.Far);
             }
         }
 
