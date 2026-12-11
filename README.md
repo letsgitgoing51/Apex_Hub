@@ -44,6 +44,7 @@ The app is written to `bin\ApexMouseMapper.exe`.
 ```
 ├── src/
 │   ├── App.cs          Window, tray icon, settings and the global mouse hook
+│   ├── AssemblyInfo.cs Version and copyright details
 │   ├── Engine.cs       Remapping logic and input simulation
 │   └── Visuals.cs      Theme, mouse illustration and drop-down list
 ├── assets/app.ico      App icon
@@ -59,4 +60,5 @@ The app installs a low-level mouse hook (`WH_MOUSE_LL`) to see button presses sy
 
 ## License
 
+Copyright © 2026 Apex Software Solutions (Pty) Ltd.
 Released under the [MIT License](LICENSE).

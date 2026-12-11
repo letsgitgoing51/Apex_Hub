@@ -8,6 +8,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -538,9 +539,12 @@ namespace ApexMouseMapper
                 using (StringFormat f = Theme.Format(StringAlignment.Far))
                 using (SolidBrush b = new SolidBrush(Theme.Dim))
                 {
-                    g.DrawString(Theme.Spaced("LEFT BUTTON ALWAYS STAYS A NORMAL CLICK"), Theme.Small, b, new RectangleF(470, 580, 456, 14), f);
-                    g.DrawString(Theme.Spaced("CLOSE THE WINDOW TO KEEP APEX RUNNING NEAR THE CLOCK"), Theme.Small, b, new RectangleF(470, 598, 456, 14), f);
+                    g.DrawString(Theme.Spaced("LEFT BUTTON ALWAYS STAYS A NORMAL CLICK"), Theme.Small, b, new RectangleF(470, 572, 456, 14), f);
+                    g.DrawString(Theme.Spaced("CLOSE THE WINDOW TO KEEP APEX RUNNING NEAR THE CLOCK"), Theme.Small, b, new RectangleF(470, 589, 456, 14), f);
                 }
+                using (StringFormat f = Theme.Format(StringAlignment.Far))
+                using (SolidBrush b = new SolidBrush(Theme.A(Theme.Violet, 230)))
+                    g.DrawString(Theme.Spaced(Copyright.ToUpperInvariant() + "  ·  MIT LICENSE"), Theme.Small, b, new RectangleF(400, 612, 526, 14), f);
             }
             return bmp;
         }
@@ -592,7 +596,29 @@ namespace ApexMouseMapper
                 string sub = Theme.Spaced("BUTTON REMAPPING CONSOLE");
                 g.DrawString(sub, Theme.Small, dim, 37, 63);
                 float w = g.MeasureString(sub, Theme.Small).Width;
-                g.DrawString(Theme.Spaced("//  V2.1"), Theme.Small, violet, 37 + w + 4, 63);
+                g.DrawString(Theme.Spaced("//  V" + Version), Theme.Small, violet, 37 + w + 4, 63);
+            }
+        }
+
+        // Version and copyright come from AssemblyInfo.cs.
+        static string Version
+        {
+            get
+            {
+                AssemblyInformationalVersionAttribute a = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+                    typeof(MainForm).Assembly, typeof(AssemblyInformationalVersionAttribute));
+                return a == null ? "" : a.InformationalVersion;
+            }
+        }
+
+        // "© 2026 Company"
+        static string Copyright
+        {
+            get
+            {
+                AssemblyCopyrightAttribute a = (AssemblyCopyrightAttribute)Attribute.GetCustomAttribute(
+                    typeof(MainForm).Assembly, typeof(AssemblyCopyrightAttribute));
+                return a == null ? "" : a.Copyright.Replace("Copyright ", "");
             }
         }
 
