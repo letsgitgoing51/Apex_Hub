@@ -1,0 +1,14 @@
+# Build output (run build.ps1 to recreate)
+bin/
+obj/
+*.exe
+*.pdb
+
+# Personal settings saved next to the exe
+*.ini
+
+# Editor and OS clutter
+.vs/
+.vscode/
+*.user
+Thumbs.db
