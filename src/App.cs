@@ -32,6 +32,10 @@ namespace ApexMouseMapper
                     showSignal.Set();   // ask the copy that is already running to open its window
                     return;
                 }
+                // Never close silently: say what went wrong.
+                AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { ShowError(e.ExceptionObject); };
+                Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { ShowError(e.Exception); };
+
                 SetProcessDPIAware();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
@@ -49,6 +53,12 @@ namespace ApexMouseMapper
                 Application.Run();
                 GC.KeepAlive(mutex);
             }
+        }
+
+        static void ShowError(object error)
+        {
+            MessageBox.Show("Apex Mouse Mapper ran into a problem:\n\n" + error, MainForm.AppName,
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -182,7 +192,7 @@ namespace ApexMouseMapper
 
         public void StartHook()
         {
-            CreateHandle();   // needed for BeginInvoke even while the window is hidden
+            if (!IsHandleCreated) CreateHandle();   // needed for BeginInvoke even while the window is hidden
             engine.Output = delegate(ActionDef a, bool down)
             {
                 // send after the hook returns; Windows drops hooks that are slow to answer
@@ -560,7 +570,7 @@ namespace ApexMouseMapper
                 string sub = Theme.Spaced("BUTTON REMAPPING CONSOLE");
                 g.DrawString(sub, Theme.Small, dim, 37, 63);
                 float w = g.MeasureString(sub, Theme.Small).Width;
-                g.DrawString(Theme.Spaced("//  V2.0"), Theme.Small, violet, 37 + w + 4, 63);
+                g.DrawString(Theme.Spaced("//  V2.0.1"), Theme.Small, violet, 37 + w + 4, 63);
             }
         }
 
